@@ -6,7 +6,7 @@ local utils = require("neotest-scala.utils")
 ---@type neotest.Adapter
 local ScalaNeotestAdapter = { name = "neotest-scala" }
 
-ScalaNeotestAdapter.root = lib.files.match_root_pattern("build.sbt")
+ScalaNeotestAdapter.root = lib.files.match_root_pattern("build.sbt", "project.scala")
 
 ---@async
 ---@param file_path string
@@ -85,7 +85,7 @@ local function get_runner()
     if vim_test_runner == "blooptest" then
         return "bloop"
     end
-    if vim_test_runner and lib.func_util.index({ "bloop", "sbt" }, vim_test_runner) then
+    if vim_test_runner and lib.func_util.index({ "bloop", "sbt", "scala-cli" }, vim_test_runner) then
         return vim_test_runner
     end
     return "bloop"
@@ -97,7 +97,7 @@ end
 
 local function get_framework()
     -- TODO: Automatically detect framework based on build.sbt
-    return "utest"
+    return "scalatest"
 end
 
 ---Get first project name from bloop projects.
@@ -114,6 +114,12 @@ end
 ---@return string|nil
 local function get_project_name(path, runner)
     local root = ScalaNeotestAdapter.root(path)
+    if runner == "scala-cli" then
+        return root
+    end
+    if not root then
+        return nil
+    end
     local build_file = root .. "/build.sbt"
     local success, lines = pcall(lib.files.read_lines, build_file)
     if not success then
@@ -200,7 +206,7 @@ end
 function ScalaNeotestAdapter.build_spec(args)
     local position = args.tree:data()
     local runner = get_runner()
-    assert(lib.func_util.index({ "bloop", "sbt" }, runner), "set sbt or bloop runner")
+    assert(lib.func_util.index({ "bloop", "sbt", "scala-cli" }, runner), "set sbt, bloop or scala-cli runner")
     local project = get_project_name(position.path, runner)
     assert(project, "scala project not found in the build file")
     local framework = fw.get_framework_class(get_framework())
@@ -238,6 +244,68 @@ local function get_results(tree, test_results, match_func)
         end
     end
     return results
+end
+
+---Create or open the test file for the given source file.
+---Derives the test path from src/main/scala/ -> src/test/scala/, appending Test to the class name.
+---Scaffolds a new test file if it does not exist, using the configured framework.
+---@param file_path string|nil Path to the source file (defaults to current buffer)
+function ScalaNeotestAdapter.create(file_path)
+    file_path = file_path or vim.fn.expand("%:p")
+
+    local main_marker = "/src/main/scala/"
+    local i = file_path:find(main_marker, 1, true)
+    if not i then
+        vim.notify("Not in src/main/scala/", vim.log.levels.WARN)
+        return
+    end
+
+    local rel = file_path:sub(i + #main_marker)
+    local test_path = file_path:sub(1, i) .. "src/test/scala/" .. rel:gsub("%.scala$", "Test.scala")
+
+    if vim.fn.filereadable(test_path) == 1 then
+        vim.cmd("edit " .. test_path)
+        return
+    end
+
+    local pkg = utils.get_package_name(file_path)
+    if pkg and pkg ~= "" then
+        pkg = pkg:sub(1, -2) -- strip trailing dot added by get_package_name
+    end
+
+    local class_name = vim.fn.fnamemodify(file_path, ":t:r")
+    local test_class = class_name .. "Test"
+    local framework = get_framework()
+    local content = {}
+
+    if pkg and pkg ~= "" then
+        table.insert(content, "package " .. pkg)
+        table.insert(content, "")
+    end
+
+    if framework == "scalatest" then
+        table.insert(content, "import org.scalatest.funsuite.AnyFunSuite")
+        table.insert(content, "")
+        table.insert(content, "class " .. test_class .. " extends AnyFunSuite {")
+        table.insert(content, "")
+        table.insert(content, "}")
+    elseif framework == "munit" then
+        table.insert(content, "class " .. test_class .. " extends munit.FunSuite {")
+        table.insert(content, "}")
+    elseif framework == "utest" then
+        table.insert(content, "import utest._")
+        table.insert(content, "")
+        table.insert(content, "object " .. test_class .. " extends TestSuite {")
+        table.insert(content, "  val tests = Tests {}")
+        table.insert(content, "}")
+    else
+        table.insert(content, "class " .. test_class .. " {}")
+    end
+
+    vim.fn.mkdir(vim.fn.fnamemodify(test_path, ":h"), "p")
+    vim.fn.writefile(content, test_path)
+    vim.cmd("edit " .. test_path)
+    vim.notify("Created " .. test_path, vim.log.levels.INFO)
 end
 
 ---@async
@@ -280,6 +348,9 @@ setmetatable(ScalaNeotestAdapter, {
             get_framework = function()
                 return opts.framework
             end
+        end
+        if opts.create_keymap then
+            vim.keymap.set("n", opts.create_keymap, ScalaNeotestAdapter.create, { desc = "Create/Go to test class" })
         end
         return ScalaNeotestAdapter
     end,

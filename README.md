@@ -1,6 +1,20 @@
 # neotest-scala
 
-[Neotest](https://github.com/rcarriga/neotest) adapter for scala. Supports [utest](https://github.com/com-lihaoyi/utest), [munit](https://scalameta.org/munit/docs/getting-started.html) and [ScalaTest](https://www.scalatest.org/) test frameworks, by either running it with [bloop](https://scalacenter.github.io/bloop/) or sbt. Note that for ScalaTest the only supported style is FunSuite for now.
+[Neotest](https://github.com/rcarriga/neotest) adapter for Scala. Supports [utest](https://github.com/com-lihaoyi/utest), [munit](https://scalameta.org/munit/docs/getting-started.html) and [ScalaTest](https://www.scalatest.org/) (FunSuite style) test frameworks, with runners for [bloop](https://scalacenter.github.io/bloop/), sbt, and [Scala CLI](https://scala-cli.virtuslab.org/).
+
+The runner is auto-detected from the project structure: projects with a `project.scala` file use Scala CLI, all others default to bloop.
+
+## Support Matrix
+
+| Framework | bloop | sbt | scala-cli |
+|-----------|:-----:|:---:|:---------:|
+| scalatest | ✓ | ✓ | ✓ |
+| munit | ✓ | ✓ | ✓ |
+| utest | ✓ | ✓ | ✓ |
+
+> **ScalaTest**: only `FunSuite` style is supported.
+> **utest**: individual test debugging is not supported (does not implement `sbt.testing.TestSelector`).
+> **DAP**: debugging requires bloop or sbt via [nvim-metals](https://github.com/scalameta/nvim-metals).
 
 It also supports debugging tests with [nvim-dap](https://github.com/rcarriga/nvim-dap) (requires [nvim-metals](https://github.com/scalameta/nvim-metals)). You can debug individual test cases as well, but note that utest framework doesn't support this because it doesn't implement `sbt.testing.TestSelector`. To run tests with debugger pass `strategy = "dap"` when running neotest:
 
@@ -19,7 +33,7 @@ use({
   "nvim-neotest/neotest",
   requires = {
     ...,
-    "stevanmilic/neotest-scala",
+    "fernanluyano/neotest-scala",
   }
   config = function()
     require("neotest").setup({
@@ -43,22 +57,30 @@ require("neotest").setup({
         -- Command line arguments for runner
         -- Can also be a function to return dynamic values
         args = {"--no-color"},
-        -- Runner to use. Will use bloop by default.
+        -- Runner to use. Auto-detected from project structure by default:
+        -- projects with project.scala use scala-cli, others use bloop.
         -- Can be a function to return dynamic value.
         -- For backwards compatibility, it also tries to read the vim-test scala config.
-        -- Possibly values bloop|sbt.
+        -- Possible values: bloop|sbt|scala-cli.
         runner = "bloop",
-        -- Test framework to use. Will use utest by default.
+        -- Test framework to use. Defaults to scalatest.
         -- Can be a function to return dynamic value.
-        -- Possibly values utest|munit|scalatest.
-        framework = "utest",
+        -- Possible values: utest|munit|scalatest.
+        framework = "scalatest",
+        -- Optional keymap to create or open the test file for the current source file.
+        -- Derives the test path from src/main/scala/ -> src/test/scala/, appending Test to
+        -- the class name, and scaffolds a new file using the configured framework if it does
+        -- not exist. No keymap is registered if this option is omitted.
+        create_keymap = "<leader>tc",
     })
   }
 })
 ```
 
-## Roadmap
+## Development
 
-To be implemented:
+Run the test suite locally with:
 
-- Displaying errors in diagnostics
+```sh
+make test
+```
